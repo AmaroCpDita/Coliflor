@@ -1128,28 +1128,6 @@ export default function Streak() {
             >
               {couple.current_streak}
             </div>
-            <p
-              className="text-secondary"
-              style={{
-                fontSize: 'var(--font-size-sm)',
-                marginTop: 'var(--space-sm)',
-                fontWeight: 600,
-                letterSpacing: '0.5px',
-                textTransform: 'uppercase',
-              }}
-            >
-              Días guardados juntos
-            </p>
-            <p
-              className="text-secondary"
-              style={{
-                fontSize: 'var(--font-size-xs)',
-                marginTop: '4px',
-                opacity: 0.8,
-              }}
-            >
-              Un recuerdo de cada uno de nuestros días
-            </p>
           </div>
           {couple.max_streak > 0 && (
             <div
