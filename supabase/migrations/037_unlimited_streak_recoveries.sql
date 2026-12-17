@@ -46,13 +46,6 @@ BEGIN
     RAISE EXCEPTION 'Day already recovered';
   END IF;
 
-  IF EXISTS (
-    SELECT 1 FROM streak_photos
-    WHERE couple_id = p_couple_id AND photo_date = p_date AND user_id = v_user_id
-  ) THEN
-    RAISE EXCEPTION 'You already uploaded your photo for this date';
-  END IF;
-
   IF (
     SELECT count(DISTINCT user_id) FROM streak_photos
     WHERE couple_id = p_couple_id AND photo_date = p_date
@@ -140,5 +133,50 @@ $$;
 
 REVOKE ALL ON FUNCTION public.use_streak_recovery(UUID, DATE) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.use_streak_recovery(UUID, DATE) TO authenticated;
+
+-- Allow uploading OR replacing a photo on any past recovered/completed day
+CREATE OR REPLACE FUNCTION public.register_recovery_photo(
+  p_couple_id UUID,
+  p_storage_path TEXT,
+  p_photo_date DATE
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user_id UUID := auth.uid();
+  v_today DATE := get_today_santiago();
+  v_photo_id UUID;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM couples
+    WHERE id = p_couple_id AND (user1_id = v_user_id OR user2_id = v_user_id)
+  ) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+
+  IF p_photo_date >= v_today THEN
+    RAISE EXCEPTION 'Cannot upload recovery photo for today or future dates';
+  END IF;
+
+  INSERT INTO streak_photos (couple_id, user_id, photo_date, storage_path)
+  VALUES (p_couple_id, v_user_id, p_photo_date, p_storage_path)
+  ON CONFLICT (couple_id, user_id, photo_date)
+  DO UPDATE SET
+    storage_path = EXCLUDED.storage_path,
+    uploaded_at = NOW()
+  RETURNING id INTO v_photo_id;
+
+  RETURN jsonb_build_object(
+    'photo_id', v_photo_id,
+    'photo_date', p_photo_date
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.register_recovery_photo(UUID, TEXT, DATE) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.register_recovery_photo(UUID, TEXT, DATE) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';

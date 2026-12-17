@@ -252,7 +252,10 @@ export default function Streak() {
   const [history, setHistory] = useState<HistoryDay[]>([]);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [yesterdayRecovered, setYesterdayRecovered] = useState(false);
-  const [pastDayUpload, setPastDayUpload] = useState<{ date: string } | null>(null);
+  const [pastDayUpload, setPastDayUpload] = useState<{
+    date: string;
+    existingPhoto?: StreakPhoto | null;
+  } | null>(null);
   const [pastDayPreviewFile, setPastDayPreviewFile] = useState<File | null>(null);
   const [pastDayPreviewUrl, setPastDayPreviewUrl] = useState<string | null>(null);
   const [pastDayFlip, setPastDayFlip] = useState(false);
@@ -782,12 +785,14 @@ export default function Streak() {
   const handleUseRecovery = async (reuseTodayPhoto = false) => {
     if (!couple || !profile || !recoveryDay || usingRecovery) return;
 
-    if (recoveryStep === 'confirm' && !reuseTodayPhoto) {
+    const alreadyUploadedMyPhoto = Boolean(recoveryDay.myPhoto);
+
+    if (recoveryStep === 'confirm' && !reuseTodayPhoto && !alreadyUploadedMyPhoto) {
       setRecoveryStep('photo');
       return;
     }
 
-    if (!reuseTodayPhoto && !recoveryPreviewFile) return;
+    if (!reuseTodayPhoto && !alreadyUploadedMyPhoto && !recoveryPreviewFile) return;
 
     setUsingRecovery(true);
     setRecoveryStep('uploading');
@@ -804,9 +809,9 @@ export default function Streak() {
       if (rpcError) throw rpcError;
       recoveryApplied = true;
 
-      if (reuseTodayPhoto) {
+      if (!alreadyUploadedMyPhoto && reuseTodayPhoto) {
         await copyTodayPhotoToRecoveredDay(recoveryDay.date);
-      } else if (recoveryPreviewFile) {
+      } else if (!alreadyUploadedMyPhoto && recoveryPreviewFile) {
         const compressed = await compressImage(recoveryPreviewFile, 1200, 0.7, recoveryFlip);
         const storagePath = `${couple.id}/${recoveryDay.date}/${profile.id}.jpg`;
 
@@ -901,11 +906,11 @@ export default function Streak() {
     setError('');
   };
 
-  // --- Past Day Photo Upload (for recovered days missing photos) ---
+  // --- Past Day Photo Upload / Replace (for any recovered or completed past day) ---
   const handleTimelineDayClick = (h: HistoryDay) => {
     const status = getDayStatus(h);
-    if (status === 'recovered' && !h.myPhoto) {
-      setPastDayUpload({ date: h.date });
+    if (status === 'recovered' || status === 'complete' || h.myPhoto) {
+      setPastDayUpload({ date: h.date, existingPhoto: h.myPhoto });
       setPastDayPreviewFile(null);
       setPastDayPreviewUrl(null);
       setPastDayFlip(false);
@@ -929,7 +934,10 @@ export default function Streak() {
 
     try {
       const compressed = await compressImage(pastDayPreviewFile, 1200, 0.7, pastDayFlip);
-      const storagePath = `${couple.id}/${pastDayUpload.date}/${profile.id}.jpg`;
+      const isReplacing = Boolean(pastDayUpload.existingPhoto);
+      const storagePath =
+        pastDayUpload.existingPhoto?.storage_path ??
+        `${couple.id}/${pastDayUpload.date}/${profile.id}.jpg`;
 
       const uploadPromise = supabase.storage
         .from('photos')
@@ -954,29 +962,41 @@ export default function Streak() {
 
       if (uploadError) throw uploadError;
 
-      const { error: rpcError } = await supabase.rpc('register_recovery_photo', {
-        p_couple_id: couple.id,
-        p_storage_path: storagePath,
-        p_photo_date: pastDayUpload.date,
-      });
+      // Only register a new DB row when the user didn't already have one for that date
+      if (!isReplacing) {
+        const { error: rpcError } = await supabase.rpc('register_recovery_photo', {
+          p_couple_id: couple.id,
+          p_storage_path: storagePath,
+          p_photo_date: pastDayUpload.date,
+        });
 
-      if (rpcError) throw rpcError;
+        if (rpcError && !rpcError.message?.includes('Already uploaded')) {
+          throw rpcError;
+        }
+      }
 
       // Clean up
       if (pastDayPreviewUrl) URL.revokeObjectURL(pastDayPreviewUrl);
+      const savedDate = pastDayUpload.date;
       setPastDayUpload(null);
       setPastDayPreviewFile(null);
       setPastDayPreviewUrl(null);
 
-      setSuccessMessage(`✅ ¡Foto subida para el ${formatDate(pastDayUpload.date, 'medium')}!`);
+      setSuccessMessage(
+        isReplacing
+          ? `✅ ¡Recuerdo del ${formatDate(savedDate, 'medium')} actualizado!`
+          : `✅ ¡Recuerdo guardado para el ${formatDate(savedDate, 'medium')}!`,
+      );
       setTimeout(() => setSuccessMessage(''), 4000);
 
-      void sendNativeInstantNotification({
-        title: '📸 ¡Subiste tu foto de recuerdo!',
-        body: `Foto del ${formatDate(pastDayUpload.date, 'medium')} guardada con éxito en el álbum.`,
-        route: '/streak',
-        channel: CHANNEL_STREAK,
-      });
+      if (!isReplacing) {
+        void sendNativeInstantNotification({
+          title: '📸 ¡Recuerdo guardado en tu Bitácora!',
+          body: `Foto del ${formatDate(savedDate, 'medium')} guardada con éxito.`,
+          route: '/streak',
+          channel: CHANNEL_STREAK,
+        });
+      }
 
       await fetchHistory();
     } catch (err: any) {
@@ -1024,9 +1044,9 @@ export default function Streak() {
       <div className="page page--centered">
         <div className="glass-card text-center stack stack--md">
           <IconFlameLarge />
-          <h3>Racha de Fotos</h3>
+          <h3>Nuestra Bitácora</h3>
           <p className="text-secondary" style={{ fontSize: 'var(--font-size-sm)' }}>
-            Vincúlale a tu pareja en la pantalla principal para iniciar su racha.
+            Vincúlale a tu pareja en la pantalla principal para guardar un recuerdo de cada día.
           </p>
           <Link to="/" className="btn btn--primary">
             Ir al Inicio
@@ -1051,6 +1071,18 @@ export default function Streak() {
       <div className="stack stack--xl stagger-children">
         {/* Header Hero */}
         <div className="text-center" style={{ paddingTop: 'var(--space-md)' }}>
+          <p
+            style={{
+              fontSize: '11px',
+              fontWeight: 700,
+              letterSpacing: '1.6px',
+              textTransform: 'uppercase',
+              color: 'var(--color-accent)',
+              marginBottom: '10px',
+            }}
+          >
+            📖 Nuestra Bitácora
+          </p>
           <div
             style={{
               display: 'inline-flex',
@@ -1106,7 +1138,17 @@ export default function Streak() {
                 textTransform: 'uppercase',
               }}
             >
-              Días consecutivos
+              Días guardados juntos
+            </p>
+            <p
+              className="text-secondary"
+              style={{
+                fontSize: 'var(--font-size-xs)',
+                marginTop: '4px',
+                opacity: 0.8,
+              }}
+            >
+              Un recuerdo de cada uno de nuestros días
             </p>
           </div>
           {couple.max_streak > 0 && (
@@ -1154,7 +1196,7 @@ export default function Streak() {
               <span
                 style={{ fontWeight: 700, color: '#f87171', fontSize: 'var(--font-size-base)' }}
               >
-                Racha en riesgo
+                Días pendientes en tu bitácora
               </span>
             </div>
             <p
@@ -1167,7 +1209,7 @@ export default function Streak() {
               }}
             >
               {bothMissedOrUnknown
-                ? 'Faltó completar la racha de ayer.'
+                ? 'Faltó guardar el recuerdo de ayer.'
                 : iMissedYesterday
                   ? `Solo ${partnerName} subió foto ayer. Te faltó subir la tuya.`
                   : `Solo tú subiste foto ayer. ${partnerName} no subió la suya.`}
@@ -1182,9 +1224,7 @@ export default function Streak() {
                   margin: 0,
                 }}
               >
-                {iMissedYesterday
-                  ? '👇 Toca el día pendiente en la línea de tiempo para recuperarlo.'
-                  : `👇 ${partnerName} puede tocar el día pendiente para recuperarlo.`}
+                👇 Toca el día pendiente en la línea de tiempo para recuperarlo.
               </p>
             )}
           </div>
@@ -1534,29 +1574,6 @@ export default function Streak() {
           style={{ display: 'none' }}
         />
 
-        {/* Monthly recovery balance */}
-        <div className="glass-card" style={{ padding: 'var(--space-sm) var(--space-md)' }}>
-          <div className="row row--between">
-            <div className="row row--gap-sm">
-              <span style={{ color: 'var(--color-warning)' }}>
-                <IconShield />
-              </span>
-              <span style={{ fontWeight: 600, fontSize: 'var(--font-size-sm)' }}>
-                Comodines disponibles
-              </span>
-            </div>
-            <span
-              style={{
-                fontWeight: 700,
-                color: 'var(--color-warning)',
-                fontSize: 'var(--font-size-sm)',
-              }}
-            >
-              ∞ Ilimitados
-            </span>
-          </div>
-        </div>
-
         {/* 7-Day Timeline */}
         {history.length > 0 && (
           <div className="stack stack--sm">
@@ -1581,9 +1598,10 @@ export default function Streak() {
                 });
 
                 const canUpload = status === 'recovered' && !h.myPhoto;
-                const canRecover =
-                  !h.isRecovered && !h.myPhoto && status !== 'complete' && !showRecovery;
-                const canInteract = canUpload || canRecover;
+                const canReplace =
+                  (status === 'recovered' || status === 'complete') && Boolean(h.myPhoto);
+                const canRecover = !h.isRecovered && status !== 'complete' && !showRecovery;
+                const canInteract = canUpload || canReplace || canRecover;
 
                 return (
                   <button
@@ -1593,17 +1611,25 @@ export default function Streak() {
                     title={
                       canRecover
                         ? `Recuperar el ${formatDate(h.date, 'long')}`
-                        : formatDate(h.date, 'long')
+                        : canReplace
+                          ? `Cambiar foto del ${formatDate(h.date, 'long')}`
+                          : canUpload
+                            ? `Subir foto del ${formatDate(h.date, 'long')}`
+                            : formatDate(h.date, 'long')
                     }
                     aria-label={
                       canRecover
-                        ? `Recuperar la racha del ${formatDate(h.date, 'long')}`
-                        : canUpload
-                          ? `Subir foto del ${formatDate(h.date, 'long')}`
-                          : undefined
+                        ? `Recuperar el recuerdo del ${formatDate(h.date, 'long')}`
+                        : canReplace
+                          ? `Cambiar tu foto del ${formatDate(h.date, 'long')}`
+                          : canUpload
+                            ? `Subir foto del ${formatDate(h.date, 'long')}`
+                            : undefined
                     }
                     onClick={() =>
-                      canRecover ? handleStartRecovery(h) : canUpload && handleTimelineDayClick(h)
+                      canRecover
+                        ? handleStartRecovery(h)
+                        : (canUpload || canReplace) && handleTimelineDayClick(h)
                     }
                     disabled={!canInteract}
                   >
@@ -1630,6 +1656,18 @@ export default function Streak() {
                         }}
                       >
                         📸
+                      </div>
+                    )}
+                    {canReplace && (
+                      <div
+                        style={{
+                          fontSize: '8px',
+                          color: 'var(--color-text-tertiary)',
+                          fontWeight: 600,
+                          marginTop: '2px',
+                        }}
+                      >
+                        Cambiar
                       </div>
                     )}
                   </button>
@@ -1705,31 +1743,17 @@ export default function Streak() {
                 <>
                   <div className="text-center">
                     <div style={{ fontSize: '32px', marginBottom: '8px' }}>🛡️</div>
-                    <h3>Recuperar la racha</h3>
+                    <h3>Completar día en la bitácora</h3>
                     <p
                       className="text-secondary"
                       style={{ fontSize: 'var(--font-size-sm)', marginTop: '4px' }}
                     >
-                      {recoveryDay && !recoveryDay.partnerPhoto
-                        ? `Ambos faltaron el ${formatDate(recoveryDay.date, 'medium')}. Sube tu foto para recuperar ese día.`
-                        : `Te faltó la foto del ${recoveryDay ? formatDate(recoveryDay.date, 'medium') : ''}. Súbela para recuperar ese día.`}
+                      {recoveryDay?.myPhoto
+                        ? `Tú ya subiste tu foto el ${formatDate(recoveryDay.date, 'medium')}, pero faltó la de ${partnerName}. Puedes recuperar este día ahora mismo para mantener la racha.`
+                        : recoveryDay && !recoveryDay.partnerPhoto
+                          ? `Ambos faltaron el ${formatDate(recoveryDay.date, 'medium')}. Sube tu foto para recuperar ese día.`
+                          : `Te faltó la foto del ${recoveryDay ? formatDate(recoveryDay.date, 'medium') : ''}. Súbela para recuperar ese día.`}
                     </p>
-                  </div>
-
-                  <div
-                    className="row row--between"
-                    style={{
-                      padding: '12px 16px',
-                      background: 'var(--color-bg-secondary)',
-                      borderRadius: 'var(--radius-md)',
-                    }}
-                  >
-                    <span className="text-secondary" style={{ fontSize: 'var(--font-size-xs)' }}>
-                      Comodines disponibles
-                    </span>
-                    <span style={{ fontWeight: 700, color: 'var(--color-warning)' }}>
-                      ∞ Ilimitados
-                    </span>
                   </div>
 
                   <button
@@ -1737,7 +1761,7 @@ export default function Streak() {
                     onClick={() => handleUseRecovery()}
                     disabled={usingRecovery}
                   >
-                    Siguiente: elegir foto
+                    {recoveryDay?.myPhoto ? 'Recuperar este día' : 'Siguiente: elegir foto'}
                   </button>
                   <button className="btn btn--ghost btn--full" onClick={handleCancelRecovery}>
                     Cancelar
@@ -1889,12 +1913,18 @@ export default function Streak() {
             <div className="stack stack--lg">
               <div className="text-center">
                 <div style={{ fontSize: '32px', marginBottom: '8px' }}>📸</div>
-                <h3>Subir foto del {formatDate(pastDayUpload.date, 'medium')}</h3>
+                <h3>
+                  {pastDayUpload.existingPhoto
+                    ? `Cambiar foto del ${formatDate(pastDayUpload.date, 'medium')}`
+                    : `Guardar recuerdo del ${formatDate(pastDayUpload.date, 'medium')}`}
+                </h3>
                 <p
                   className="text-secondary"
                   style={{ fontSize: 'var(--font-size-sm)', marginTop: '4px' }}
                 >
-                  Sube una foto de ese día desde tu galería o toma una nueva.
+                  {pastDayUpload.existingPhoto
+                    ? '¿Subiste una foto por error? Elige la foto correcta para reemplazar tu recuerdo de este día.'
+                    : 'Sube una foto de ese día desde tu galería o toma una nueva.'}
                 </p>
               </div>
 
@@ -1966,7 +1996,11 @@ export default function Streak() {
                 onClick={handlePastDayUpload}
                 disabled={!pastDayPreviewFile || pastDayUploading}
               >
-                {pastDayUploading ? 'Subiendo...' : 'Confirmar y subir foto'}
+                {pastDayUploading
+                  ? 'Subiendo...'
+                  : pastDayUpload.existingPhoto
+                    ? 'Guardar nueva foto'
+                    : 'Confirmar y guardar'}
               </button>
 
               {todayPhotos.myPhoto && (

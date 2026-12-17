@@ -926,15 +926,18 @@ export default function Home() {
           </h4>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-            {/* Action Card 1: Racha */}
+            {/* Action Card 1: Bitácora */}
             <Link to="/streak" className="activity-action-card">
               <div>
                 <div className="row row--between" style={{ alignItems: 'flex-start' }}>
                   <span
                     className="activity-action-card__badge"
-                    style={{ background: 'rgba(239, 68, 68, 0.12)', color: '#ef4444' }}
+                    style={{
+                      background: 'rgba(229, 197, 115, 0.14)',
+                      color: 'var(--color-accent)',
+                    }}
                   >
-                    🔥 Racha
+                    📖 Bitácora
                   </span>
                   <div
                     className="activity-action-card__icon-box"
@@ -956,7 +959,7 @@ export default function Home() {
                     lineHeight: 1.25,
                   }}
                 >
-                  Racha de Fotos
+                  Nuestra Bitácora
                 </div>
                 <div
                   style={{
@@ -966,13 +969,13 @@ export default function Home() {
                   }}
                 >
                   {couple?.current_streak
-                    ? `${couple.current_streak} ${couple.current_streak === 1 ? 'día' : 'días'} juntos`
-                    : '¡Sube tu foto de hoy!'}
+                    ? `${couple.current_streak} ${couple.current_streak === 1 ? 'día' : 'días'} de recuerdos`
+                    : '¡Guarda el recuerdo de hoy!'}
                 </div>
               </div>
 
               <div className="activity-action-card__btn">
-                <span>Ir a la Racha</span>
+                <span>Ir a la Bitácora</span>
                 <svg
                   width="14"
                   height="14"

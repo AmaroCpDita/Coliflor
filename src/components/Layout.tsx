@@ -246,7 +246,7 @@ function IconWorld({ active }: { active?: boolean }) {
 
 const NAV_ITEMS = [
   { path: '/', label: 'Inicio', icon: IconHome },
-  { path: '/streak', label: 'Racha', icon: IconStreak },
+  { path: '/streak', label: 'Bitácora', icon: IconStreak },
   { path: '/quiz', label: 'Quiz', icon: IconQuiz },
   { path: '/calendar', label: 'Calendario', icon: IconCalendar },
   { path: '/world', label: 'Mundo', icon: IconWorld },
