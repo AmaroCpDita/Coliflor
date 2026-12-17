@@ -937,7 +937,7 @@ export default function Home() {
                       color: 'var(--color-accent)',
                     }}
                   >
-                    📖 Bitácora
+                    Bitácora
                   </span>
                   <div
                     className="activity-action-card__icon-box"

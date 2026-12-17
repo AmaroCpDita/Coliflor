@@ -1081,7 +1081,7 @@ export default function Streak() {
               marginBottom: '10px',
             }}
           >
-            📖 Nuestra Bitácora
+            Nuestra Bitácora
           </p>
           <div
             style={{
