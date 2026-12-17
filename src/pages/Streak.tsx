@@ -9,7 +9,6 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import { getTodayInTimezone, compressImage, formatDate, formatTime } from '../lib/utils';
-import { MAX_RECOVERIES_PER_MONTH } from '../lib/types';
 import type { StreakPhoto, StreakRecovery } from '../lib/types';
 import Lightbox from '../components/Lightbox';
 import { sendPushNotification } from '../lib/push';
@@ -273,10 +272,6 @@ export default function Streak() {
     return d.toISOString().split('T')[0];
   })();
 
-  const currentMonth = `${today.slice(0, 7)}-01`;
-  const recoveriesUsedThisMonth =
-    couple?.recoveries_reset_month === currentMonth ? couple.recoveries_used : 0;
-  const recoveriesRemaining = couple ? MAX_RECOVERIES_PER_MONTH - recoveriesUsedThisMonth : 0;
   const dayComplete = todayPhotos.myPhoto !== null && todayPhotos.partnerPhoto !== null;
 
   // Detect who is missing photo for yesterday (for recovery).
@@ -1177,7 +1172,7 @@ export default function Streak() {
                   ? `Solo ${partnerName} subió foto ayer. Te faltó subir la tuya.`
                   : `Solo tú subiste foto ayer. ${partnerName} no subió la suya.`}
             </p>
-            {recoveriesRemaining > 0 && !yesterdayComplete && (
+            {!yesterdayComplete && (
               <p
                 className="text-center"
                 style={{
@@ -1557,7 +1552,7 @@ export default function Streak() {
                 fontSize: 'var(--font-size-sm)',
               }}
             >
-              {recoveriesRemaining}/{MAX_RECOVERIES_PER_MONTH}
+              ∞ Ilimitados
             </span>
           </div>
         </div>
@@ -1587,11 +1582,7 @@ export default function Streak() {
 
                 const canUpload = status === 'recovered' && !h.myPhoto;
                 const canRecover =
-                  !h.isRecovered &&
-                  !h.myPhoto &&
-                  status !== 'complete' &&
-                  recoveriesRemaining > 0 &&
-                  !showRecovery;
+                  !h.isRecovered && !h.myPhoto && status !== 'complete' && !showRecovery;
                 const canInteract = canUpload || canRecover;
 
                 return (
@@ -1734,10 +1725,10 @@ export default function Streak() {
                     }}
                   >
                     <span className="text-secondary" style={{ fontSize: 'var(--font-size-xs)' }}>
-                      Comodines restantes
+                      Comodines disponibles
                     </span>
                     <span style={{ fontWeight: 700, color: 'var(--color-warning)' }}>
-                      {recoveriesRemaining}/{MAX_RECOVERIES_PER_MONTH}
+                      ∞ Ilimitados
                     </span>
                   </div>
 
